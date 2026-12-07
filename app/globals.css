@@ -26,3 +26,121 @@ body {
   background: #ffffff;
   color: var(--color-copy);
 }
+
+/* Homepage header scroll shadow (opacity-only transition). */
+[data-public-header] {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+}
+
+[data-public-header]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: 0 6px 20px -6px rgba(26, 26, 26, 0.12);
+  opacity: 0;
+}
+
+[data-public-header][data-scrolled="true"]::after {
+  opacity: 1;
+}
+
+/* Homepage card deeper hover shadow layer (opacity-only transition). */
+.home-card {
+  position: relative;
+}
+
+.home-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: 0 12px 24px -8px rgba(26, 26, 26, 0.14);
+  opacity: 0;
+}
+
+.home-card:hover::after {
+  opacity: 1;
+}
+
+.home-btn-arrow {
+  display: inline-block;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes home-fade-up {
+    from {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .home-hero-enter {
+    animation: home-fade-up 500ms ease-out both;
+    animation-delay: var(--hero-delay, 0ms);
+  }
+
+  [data-reveal][data-reveal-state="pending"] {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+
+  [data-reveal][data-reveal-state="visible"] {
+    opacity: 1;
+    transform: translateY(0);
+    transition:
+      opacity 500ms ease-out var(--reveal-delay, 0ms),
+      transform 500ms ease-out var(--reveal-delay, 0ms);
+  }
+
+  .home-card {
+    transition: transform 200ms ease-out;
+  }
+
+  .home-card::after {
+    transition: opacity 200ms ease-out;
+  }
+
+  .home-card:hover {
+    transform: translateY(-4px);
+  }
+
+  .home-card-img {
+    transition: transform 200ms ease-out;
+  }
+
+  .home-card:hover .home-card-img {
+    transform: scale(1.04);
+  }
+
+  .home-btn-arrow {
+    transition: transform 200ms ease-out;
+  }
+
+  .home-btn:hover .home-btn-arrow {
+    transform: translateX(3px);
+  }
+
+  .home-dropdown {
+    transform: translateY(-6px);
+    transition:
+      opacity 150ms ease-out,
+      transform 150ms ease-out;
+  }
+
+  .group:hover .home-dropdown,
+  .group:focus-within .home-dropdown {
+    transform: translateY(0);
+  }
+
+  [data-public-header]::after {
+    transition: opacity 200ms ease-out;
+  }
+}
