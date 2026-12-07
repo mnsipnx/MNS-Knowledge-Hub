@@ -6,9 +6,22 @@ import { roleLabel } from "@/lib/roles";
 import { chipActive } from "@/lib/ui";
 import type { Profile } from "@/lib/auth";
 
+export const STAFF_NAV = [
+  "Home",
+  "Departments",
+  "Documents",
+  "Templates",
+  "Projects",
+  "Onboarding",
+];
+
 const STAFF_NAV_LINKS: Record<string, string> = {
   Home: "/staff",
+  Departments: "/staff/departments",
   Documents: "/staff/documents",
+  Templates: "/staff/templates",
+  Projects: "/staff/projects",
+  Onboarding: "/staff/onboarding",
 };
 
 // Shared frame for the four signed-in views. Navigation items are placeholders in Step 1.
@@ -50,22 +63,30 @@ export default function PortalShell({
         ) : (
           <LogoPlaceholder />
         )}
-        <nav className="hidden items-center gap-5 font-heading text-[13px] font-medium text-copy md:flex">
+        <nav
+          aria-label="Primary navigation"
+          className="hidden items-center gap-1 font-heading text-[13px] font-medium text-copy md:flex"
+        >
           {nav.map((n) => {
             const isActive = isStaff && activeNav === n;
             const href = isStaff ? STAFF_NAV_LINKS[n] : undefined;
             const cls = isActive
-              ? "font-semibold text-brand-red whitespace-nowrap"
-              : "whitespace-nowrap transition-colors hover:text-ink";
-            if (href && !isActive) {
+              ? "cursor-pointer rounded-full bg-surface-alt px-3 py-1.5 font-semibold text-brand-red whitespace-nowrap transition-colors"
+              : "cursor-pointer rounded-full px-3 py-1.5 whitespace-nowrap transition-colors hover:bg-surface-alt hover:text-ink";
+            if (href) {
               return (
-                <Link key={n} href={href} className={cls}>
+                <Link
+                  key={n}
+                  href={href}
+                  aria-current={isActive ? "page" : undefined}
+                  className={cls}
+                >
                   {n}
                 </Link>
               );
             }
             return (
-              <span key={n} aria-current={isActive ? "page" : undefined} className={cls}>
+              <span key={n} className="px-2 py-1.5 whitespace-nowrap">
                 {n}
               </span>
             );

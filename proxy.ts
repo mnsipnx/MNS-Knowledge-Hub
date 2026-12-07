@@ -76,8 +76,8 @@ export async function proxy(request: NextRequest) {
       await supabase.auth.signOut({ scope: "local" });
       await logExpiry(request, user.id, user.email);
 
-      if (request.method !== "GET") {
-        // Don't redirect a form submission; just continue signed out.
+      if (request.method !== "GET" || !isProtected) {
+        // Don't redirect a form submission or public page; just continue signed out.
         response.cookies.delete(IDLE_COOKIE);
         return response;
       }
