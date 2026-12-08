@@ -140,7 +140,7 @@ export const caseStudies = {
 export const contact = {
   title: "Contact MNS",
   email: "mnscare@ipnxnigeria.net",
-  phone: "07044360286",
+  phone: "+234 704 436 0286",
   address: "4, Balarabe Musa Crescent, Victoria Island, Lagos",
   labels: {
     email: "Email",
