@@ -156,19 +156,26 @@ function ResourceCard({ item }: { item: LibraryItem }) {
             </span>
           </div>
         ) : (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={item.thumbnailUrl!}
-            alt={`${item.name} preview`}
-            loading="lazy"
-            decoding="async"
-            onError={() => setImageFailed(true)}
-            className="home-card-img h-full w-full object-cover"
-          />
+          <>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={item.thumbnailUrl!}
+              alt={`${item.name} preview`}
+              loading="lazy"
+              decoding="async"
+              onError={() => setImageFailed(true)}
+              className="home-card-img h-full w-full object-cover"
+            />
+            {/* Subtle top dark fade so the format badge stays legible over thumbnail text */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/60 via-black/25 to-transparent"
+            />
+          </>
         )}
 
         {/* Format badge */}
-        <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-full bg-util/90 px-2.5 py-0.5 font-heading text-[11px] font-semibold text-white backdrop-blur-[2px]">
+        <span className="absolute top-2.5 left-2.5 z-10 inline-flex items-center gap-1.5 rounded-full bg-util/90 px-2.5 py-0.5 font-heading text-[11px] font-semibold text-white shadow-sm ring-1 ring-white/15 backdrop-blur-sm">
           <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-brand-red" />
           {item.format}
         </span>
