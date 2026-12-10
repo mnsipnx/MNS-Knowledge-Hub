@@ -9,9 +9,13 @@ export async function fetchTrackerSheetRows(options?: {
   accessToken?: string;
   fetchImpl?: typeof fetch;
 }): Promise<string[][]> {
-  const sheetId = (options?.sheetId ?? process.env.LIBRARY_SHEET_ID)?.trim();
+  const sheetId = (
+    options?.sheetId ??
+    process.env.LIBRARY_SHEET_ID ??
+    process.env.GOOGLE_SHEET_ID
+  )?.trim();
   if (!sheetId) {
-    throw new Error("Missing LIBRARY_SHEET_ID environment variable");
+    throw new Error("Missing LIBRARY_SHEET_ID (or GOOGLE_SHEET_ID) environment variable");
   }
 
   const fetchImpl = options?.fetchImpl ?? fetch;

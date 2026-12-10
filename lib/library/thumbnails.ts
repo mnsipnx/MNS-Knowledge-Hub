@@ -281,6 +281,71 @@ export async function syncDriveThumbnail(
   return previousCachedUrl;
 }
 
+export type SyncYouTubeThumbnailOptions = {
+  videoId: string;
+  storage: ThumbnailStorage;
+  existingThumbnails: Map<string, string>;
+  fetchImpl?: typeof fetch;
+};
+
+/**
+ * Fetches a YouTube video's preview image (trying maxresdefault then hqdefault)
+ * and stores it in file storage so cards load from a stable URL.
+ */
+export async function syncYouTubeThumbnail(
+  options: SyncYouTubeThumbnailOptions
+): Promise<string | null> {
+  const { videoId, storage, existingThumbnails } = options;
+  const fetchImpl = options.fetchImpl ?? fetch;
+
+  const exactPrefix = `yt-${videoId}.`;
+  for (const [name, url] of existingThumbnails.entries()) {
+    if (name.startsWith(exactPrefix)) {
+      return url;
+    }
+  }
+
+  const candidateUrls = [
+    `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/maxresdefault.jpg`,
+    `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg`,
+  ];
+
+  for (const url of candidateUrls) {
+    try {
+      const res = await fetchImpl(url, { method: "GET", cache: "no-store" });
+      if (!res.ok) continue;
+
+      const detected = detectExtension(res.headers.get("content-type"));
+      if (!detected) continue;
+
+      const buffer = await res.arrayBuffer();
+      if (buffer.byteLength === 0 || buffer.byteLength > MAX_THUMBNAIL_BYTES) {
+        continue;
+      }
+
+      const fileName = `yt-${videoId}.${detected.ext}`;
+      const objectPath = `${THUMBNAIL_FOLDER}/${fileName}`;
+      const storedUrl = await storage.uploadThumbnail(
+        objectPath,
+        new Uint8Array(buffer),
+        detected.mime
+      );
+
+      if (storedUrl) {
+        existingThumbnails.set(fileName, storedUrl);
+        return storedUrl;
+      }
+    } catch {
+      // Try fallback resolution
+    }
+  }
+
+  console.error(
+    `[resource-library] Could not fetch YouTube thumbnail for video ${videoId}`
+  );
+  return null;
+}
+
 /**
  * Resolves stable thumbnail URLs for a list of parsed sheet candidates:
  * 1. If the sheet has an explicit valid https:// Thumbnail column URL:
@@ -288,7 +353,9 @@ export async function syncDriveThumbnail(
  *    - If it's a Drive file link, sync that Drive file's thumbnail into storage.
  * 2. Otherwise, if "Link to file" is a Google Drive URL, sync its Drive thumbnail
  *    into Supabase Storage.
- * 3. If no thumbnail is available, leaves `thumbnailUrl` as `null` (UI shows placeholder).
+ * 3. Otherwise, if "Link to file" is a YouTube URL, sync its YouTube thumbnail
+ *    into Supabase Storage.
+ * 4. If no thumbnail is available, leaves `thumbnailUrl` as `null` (UI shows placeholder).
  */
 export async function syncThumbnailsForCandidates(
   candidates: MappedRowCandidate[],
@@ -307,7 +374,11 @@ export async function syncThumbnailsForCandidates(
     return c.driveFileId !== null;
   });
 
-  if (!needsDriveSync) {
+  const needsYouTubeSync = candidates.some(
+    (c) => !c.explicitThumbnailUrl && !c.driveFileId && c.youtubeVideoId !== null
+  );
+
+  if (!needsDriveSync && !needsYouTubeSync) {
     return candidates.map((c) => c.item);
   }
 
@@ -320,14 +391,14 @@ export async function syncThumbnailsForCandidates(
     if (!storage) {
       if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
         console.error(
-          "[resource-library] Supabase storage env vars missing; skipping Drive thumbnail sync"
+          "[resource-library] Supabase storage env vars missing; skipping thumbnail sync"
         );
         return candidates.map((c) => c.item);
       }
       storage = createSupabaseThumbnailStorage();
     }
 
-    if (!accessToken) {
+    if (needsDriveSync && !accessToken) {
       accessToken = await getGoogleAccessToken(fetchImpl);
     }
 
@@ -368,23 +439,38 @@ export async function syncThumbnailsForCandidates(
         continue;
       }
 
-      if (!candidate.driveFileId) {
-        results[idx] = { ...candidate.item, thumbnailUrl: null };
+      if (candidate.driveFileId) {
+        const syncedUrl = await syncDriveThumbnail({
+          fileId: candidate.driveFileId,
+          accessToken: accessToken!,
+          storage: storage!,
+          existingThumbnails,
+          fetchImpl,
+        });
+
+        results[idx] = {
+          ...candidate.item,
+          thumbnailUrl: syncedUrl,
+        };
         continue;
       }
 
-      const syncedUrl = await syncDriveThumbnail({
-        fileId: candidate.driveFileId,
-        accessToken: accessToken!,
-        storage: storage!,
-        existingThumbnails,
-        fetchImpl,
-      });
+      if (candidate.youtubeVideoId) {
+        const syncedUrl = await syncYouTubeThumbnail({
+          videoId: candidate.youtubeVideoId,
+          storage: storage!,
+          existingThumbnails,
+          fetchImpl,
+        });
 
-      results[idx] = {
-        ...candidate.item,
-        thumbnailUrl: syncedUrl,
-      };
+        results[idx] = {
+          ...candidate.item,
+          thumbnailUrl: syncedUrl,
+        };
+        continue;
+      }
+
+      results[idx] = { ...candidate.item, thumbnailUrl: null };
     }
   }
 

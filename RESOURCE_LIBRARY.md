@@ -8,7 +8,7 @@ Add these to `.env.local` for local development and to **Vercel → Project Sett
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `LIBRARY_SHEET_ID` | Yes | Google Sheet ID (the segment between `/d/` and `/edit` in the sheet URL). |
+| `GOOGLE_SHEET_ID` (or `LIBRARY_SHEET_ID`) | Yes | Google Sheet ID (the segment between `/d/` and `/edit` in the sheet URL). |
 | `GOOGLE_SERVICE_ACCOUNT_EMAIL` | Yes | Service account email (e.g. `resource-library@project.iam.gserviceaccount.com`). |
 | `GOOGLE_PRIVATE_KEY` | Yes | PEM private key from the service account JSON key. Keep `\n` escapes when pasting into `.env.local` or Vercel. |
 | `REVALIDATE_SECRET` | Yes | Long random token used to authorise `POST /api/revalidate` calls from the sheet. |
@@ -35,6 +35,7 @@ Add these to `.env.local` for local development and to **Vercel → Project Sett
    - Tab name must be **`Tracker`** with headers in row 1:
      `ID`, `Name`, `Description`, `Format`, `Status`, `Assigned to`, `% Complete`, `Due date`, `Priority`, `Audience`, `Link to file`, `Notes`, `Last updated`, `Flag` (plus an optional `Thumbnail` column).
    - Only rows where `Status` is exactly `Published` and `Link to file` is a valid `https://` URL are shown.
+   - Thumbnails are automatically synced to Supabase Storage for **Google Drive** files (Slides/PPT, PDF, Video) and **YouTube** videos (`youtube.com/watch?v=...`, `youtu.be/...`, `youtube.com/shorts/...`). An optional `Thumbnail` column URL overrides automatic syncing.
    - Internal columns (`Assigned to`, `% Complete`, `Due date`, `Priority`, `Notes`, `Flag`) are never returned to the browser.
 
 ## Supabase Storage Buckets

@@ -43,6 +43,16 @@ const FORMAT_ALIASES: Record<string, string> = {
 };
 
 const DRIVE_FILE_ID_RE = /^[a-zA-Z0-9_-]{10,128}$/;
+const YOUTUBE_VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
+const YOUTUBE_HOSTS = new Set([
+  "youtube.com",
+  "www.youtube.com",
+  "m.youtube.com",
+  "youtu.be",
+  "www.youtu.be",
+  "youtube-nocookie.com",
+  "www.youtube-nocookie.com",
+]);
 
 /**
  * Treat spreadsheet content as untrusted: strip control characters,
@@ -224,10 +234,43 @@ export function extractDriveFileId(rawUrl: string): string | null {
   return null;
 }
 
+/**
+ * Extracts an 11-character YouTube video ID from standard watch, youtu.be,
+ * shorts, embed, or live URLs.
+ */
+export function extractYouTubeVideoId(rawUrl: string): string | null {
+  const safe = sanitiseHttpsUrl(rawUrl);
+  if (!safe) return null;
+
+  const parsed = new URL(safe);
+  const host = parsed.hostname.toLowerCase();
+  if (!YOUTUBE_HOSTS.has(host)) return null;
+
+  if (host === "youtu.be" || host === "www.youtu.be") {
+    const id = parsed.pathname.split("/").filter(Boolean)[0];
+    return id && YOUTUBE_VIDEO_ID_RE.test(id) ? id : null;
+  }
+
+  const vParam = parsed.searchParams.get("v");
+  if (vParam && YOUTUBE_VIDEO_ID_RE.test(vParam)) {
+    return vParam;
+  }
+
+  const pathMatch = parsed.pathname.match(
+    /^\/(?:embed|shorts|live|v)\/([a-zA-Z0-9_-]{11})(?:\/|$)/
+  );
+  if (pathMatch && YOUTUBE_VIDEO_ID_RE.test(pathMatch[1])) {
+    return pathMatch[1];
+  }
+
+  return null;
+}
+
 export type MappedRowCandidate = {
   item: LibraryItem;
   explicitThumbnailUrl: string | null;
   driveFileId: string | null;
+  youtubeVideoId: string | null;
 };
 
 function normalizeHeader(header: string): string {
@@ -289,6 +332,7 @@ export function parseSheetRows(rows: string[][]): MappedRowCandidate[] {
     const explicitThumbnailUrl = sanitiseHttpsUrl(rawThumb);
 
     const driveFileId = extractDriveFileId(link);
+    const youtubeVideoId = driveFileId ? null : extractYouTubeVideoId(link);
 
     // Strictly construct only the 8 allowlisted properties
     const item: LibraryItem = {
@@ -306,6 +350,7 @@ export function parseSheetRows(rows: string[][]): MappedRowCandidate[] {
       item,
       explicitThumbnailUrl,
       driveFileId,
+      youtubeVideoId,
     });
   }
 

@@ -12,6 +12,7 @@ import {
 } from "./thumbnails";
 import {
   extractDriveFileId,
+  extractYouTubeVideoId,
   formatUpdatedDate,
   parseSheetDate,
   parseSheetRows,
@@ -310,6 +311,20 @@ describe("Resource Library filtering, mapping, and sanitisation", () => {
       "3AbCdEfGhIjKlMnOpQrStUv"
     );
     assert.equal(extractDriveFileId("https://example.com/file/d/123456789012"), null);
+
+    assert.equal(
+      extractYouTubeVideoId("https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+      "dQw4w9WgXcQ"
+    );
+    assert.equal(
+      extractYouTubeVideoId("https://youtu.be/dQw4w9WgXcQ?t=42"),
+      "dQw4w9WgXcQ"
+    );
+    assert.equal(
+      extractYouTubeVideoId("https://www.youtube.com/shorts/dQw4w9WgXcQ"),
+      "dQw4w9WgXcQ"
+    );
+    assert.equal(extractYouTubeVideoId("https://example.com/watch?v=dQw4w9WgXcQ"), null);
   });
 });
 
@@ -436,6 +451,69 @@ describe("Thumbnail sync and placeholder behaviour", () => {
     assert.equal(items[1].thumbnailUrl, null);
     assert.equal(shouldUsePlaceholder(items[1].thumbnailUrl), true);
     assert.equal(getPlaceholderIconKind(items[1].format), "Animation");
+  });
+
+  it("syncs YouTube thumbnails into file storage with fallback from maxresdefault to hqdefault", async () => {
+    const rows: string[][] = [
+      TRACKER_HEADERS,
+      [
+        "RES-YT",
+        "NOC Explainer Video",
+        "Walkthrough of our managed network operations center.",
+        "Video",
+        "Published",
+        "",
+        "",
+        "",
+        "",
+        "All Staff",
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "",
+        "09-Dec-2026",
+        "",
+        "",
+      ],
+    ];
+
+    const candidates = parseSheetRows(rows);
+    const { storage, uploads } = createMemoryStorage();
+    let fetchCalls = 0;
+
+    const fakeFetch: typeof fetch = async (input) => {
+      fetchCalls++;
+      const url = String(input);
+      if (url.endsWith("/maxresdefault.jpg")) {
+        return new Response("Not found", { status: 404 });
+      }
+      if (url.endsWith("/hqdefault.jpg")) {
+        return new Response(new Uint8Array([0xff, 0xd8, 0xff]), {
+          status: 200,
+          headers: { "Content-Type": "image/jpeg" },
+        });
+      }
+      return new Response("Not found", { status: 404 });
+    };
+
+    const items = await syncThumbnailsForCandidates(candidates, {
+      storage,
+      fetchImpl: fakeFetch,
+    });
+
+    assert.equal(items.length, 1);
+    assert.equal(
+      items[0].thumbnailUrl,
+      "https://storage.example.supabase.co/storage/v1/object/public/library-thumbnails/thumbnails/yt-dQw4w9WgXcQ.jpg"
+    );
+    assert.equal(uploads.size, 1);
+    assert.equal(fetchCalls, 2);
+
+    // Second sync reuses cached thumbnail from storage without fetching YouTube again
+    const cachedItems = await syncThumbnailsForCandidates(candidates, {
+      storage,
+      fetchImpl: fakeFetch,
+    });
+    assert.equal(cachedItems[0].thumbnailUrl, items[0].thumbnailUrl);
+    assert.equal(fetchCalls, 2);
   });
 
   it("uses placeholder when no thumbnail exists or when an image fails to load", () => {
