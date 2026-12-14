@@ -1,9 +1,10 @@
 import "server-only";
 import { adminClient } from "@/lib/supabase/admin";
-import type { LibraryItem } from "./types";
+import type { LibraryCategory, LibraryItem } from "./types";
 
 export type LibrarySnapshot = {
   items: LibraryItem[];
+  categories?: LibraryCategory[];
   fetchedAt: string;
 };
 

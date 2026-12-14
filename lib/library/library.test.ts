@@ -13,16 +13,28 @@ import {
 import {
   extractDriveFileId,
   extractYouTubeVideoId,
+  filterLibraryItems,
   formatUpdatedDate,
+  getVisibleCategoryNames,
+  groupLibraryItemsByCategory,
+  parseCategoryListRows,
   parseSheetDate,
   parseSheetRows,
+  resolveItemCategory,
 } from "./transform";
-import type { LibraryAdapter, LibraryItem } from "./types";
+import {
+  MORE_RESOURCES_CATEGORY,
+  type LibraryAdapter,
+  type LibraryCategory,
+  type LibraryItem,
+} from "./types";
 
 const TRACKER_HEADERS = [
   "ID",
   "Name",
   "Description",
+  "Category",
+  "Tags",
   "Format",
   "Status",
   "Assigned to",
@@ -39,23 +51,42 @@ const TRACKER_HEADERS = [
 
 const ALLOWED_KEYS = [
   "audience",
+  "category",
   "description",
   "format",
   "id",
   "lastUpdated",
   "link",
   "name",
+  "tags",
   "thumbnailUrl",
 ];
 
+function makeItem(overrides: Partial<LibraryItem> & { id: string }): LibraryItem {
+  return {
+    name: `Resource ${overrides.id}`,
+    description: "",
+    category: "Onboarding",
+    tags: [],
+    format: "PDF",
+    audience: "Staff",
+    link: `https://drive.google.com/file/d/${overrides.id}AbCdEfGhIjKl/view`,
+    lastUpdated: "2026-12-06",
+    thumbnailUrl: null,
+    ...overrides,
+  };
+}
+
 describe("Resource Library filtering, mapping, and sanitisation", () => {
-  it("returns only rows where Status is exactly 'Published' (trimmed) and Link to file is non-empty", () => {
+  it("returns only Published rows that have a valid Link to file AND a non-empty Category", () => {
     const rows: string[][] = [
       TRACKER_HEADERS,
       [
         "RES-01",
         "Fiber Activation Playbook",
         "Step-by-step guide for enterprise fiber activation.",
+        "Network Operations",
+        "fiber, activation, enterprise",
         "PDF",
         "  Published  ",
         "Ada Obi",
@@ -73,6 +104,8 @@ describe("Resource Library filtering, mapping, and sanitisation", () => {
         "RES-02",
         "Draft Guide",
         "Should not appear.",
+        "Network Operations",
+        "draft",
         "PDF",
         "Draft",
         "Chidi",
@@ -90,6 +123,8 @@ describe("Resource Library filtering, mapping, and sanitisation", () => {
         "RES-03",
         "Lowercase Status",
         "Case mismatch must be excluded.",
+        "Network Operations",
+        "",
         "Video",
         "published",
         "Tunde",
@@ -107,6 +142,8 @@ describe("Resource Library filtering, mapping, and sanitisation", () => {
         "RES-04",
         "Published Without Link",
         "Missing file URL must be excluded.",
+        "Sales Enablement",
+        "sales",
         "PPT",
         "Published",
         "Bola",
@@ -122,8 +159,29 @@ describe("Resource Library filtering, mapping, and sanitisation", () => {
       ],
       [
         "RES-05",
+        "Published Without Category",
+        "Blank category must be excluded by the adapter.",
+        "   ",
+        "uncategorised",
+        "PDF",
+        "Published",
+        "Kemi",
+        "100%",
+        "09-Dec-2026",
+        "High",
+        "Staff",
+        "https://drive.google.com/file/d/5AbCdEfGhIjKlMnOpQrStUvWxYz/view",
+        "",
+        "10-Dec-2026",
+        "",
+        "",
+      ],
+      [
+        "RES-06",
         "Managed Wi-Fi Deck",
         "Customer pitch deck for managed Wi-Fi.",
+        "Sales Enablement",
+        "Wi-Fi, Managed, wi-fi, ",
         "PowerPoint",
         "Published",
         "Seyi",
@@ -143,8 +201,10 @@ describe("Resource Library filtering, mapping, and sanitisation", () => {
     assert.equal(candidates.length, 2);
 
     // Sorted newest first: 09-Dec-2026 before 06-Dec-2026
-    assert.equal(candidates[0].item.id, "RES-05");
+    assert.equal(candidates[0].item.id, "RES-06");
     assert.equal(candidates[0].item.format, "PPT");
+    assert.equal(candidates[0].item.category, "Sales Enablement");
+    assert.deepEqual(candidates[0].item.tags, ["Wi-Fi", "Managed"]);
     assert.equal(candidates[0].item.lastUpdated, "2026-12-09");
     assert.equal(
       candidates[0].item.thumbnailUrl,
@@ -152,16 +212,55 @@ describe("Resource Library filtering, mapping, and sanitisation", () => {
     );
 
     assert.equal(candidates[1].item.id, "RES-01");
+    assert.equal(candidates[1].item.category, "Network Operations");
+    assert.deepEqual(candidates[1].item.tags, ["fiber", "activation", "enterprise"]);
     assert.equal(candidates[1].item.lastUpdated, "2026-12-06");
   });
 
-  it("never returns internal tracker columns", () => {
+  it("reads Category and Tags by header name regardless of column position", () => {
+    const shuffledHeaders = [
+      "Link to file",
+      "Tags",
+      "Status",
+      "Name",
+      "Category",
+      "Format",
+      "ID",
+      "Description",
+      "Last updated",
+    ];
+    const rows: string[][] = [
+      shuffledHeaders,
+      [
+        "https://drive.google.com/file/d/9ZzYyXxWwVvUuTtSsRrQq/view",
+        "sd-wan, failover",
+        "Published",
+        "SD-WAN Failover Brief",
+        "Product Guides",
+        "Infographic",
+        "RES-SHUF",
+        "Visual failover architecture.",
+        "11-Dec-2026",
+      ],
+    ];
+
+    const [candidate] = parseSheetRows(rows);
+    assert.ok(candidate);
+    assert.equal(candidate.item.id, "RES-SHUF");
+    assert.equal(candidate.item.category, "Product Guides");
+    assert.deepEqual(candidate.item.tags, ["sd-wan", "failover"]);
+    assert.equal(candidate.item.format, "Infographic");
+  });
+
+  it("never returns internal tracker columns and exposes only the 10 allowed fields", () => {
     const rows: string[][] = [
       TRACKER_HEADERS,
       [
         "RES-10",
         "NOC Escalation Runbook",
         "Incident triage steps.",
+        "Network Operations",
+        "noc, incident",
         "PDF",
         "Published",
         "Sensitive Assignee",
@@ -213,6 +312,8 @@ describe("Resource Library filtering, mapping, and sanitisation", () => {
         "BAD-HTTP",
         "Insecure HTTP Link",
         "Must be dropped.",
+        "Product Guides",
+        "",
         "PDF",
         "Published",
         "",
@@ -230,6 +331,8 @@ describe("Resource Library filtering, mapping, and sanitisation", () => {
         "BAD-JS",
         "XSS Link",
         "Must be dropped.",
+        "Product Guides",
+        "",
         "PDF",
         "Published",
         "",
@@ -247,6 +350,8 @@ describe("Resource Library filtering, mapping, and sanitisation", () => {
         "BAD-CREDS",
         "Embedded Credentials",
         "Must be dropped.",
+        "Product Guides",
+        "",
         "PDF",
         "Published",
         "",
@@ -264,6 +369,8 @@ describe("Resource Library filtering, mapping, and sanitisation", () => {
         "GOOD-CLEAN",
         "<b>Clean</b>\u0000 Title",
         "<script>alert(1)</script>Helpful overview\u200B  here.",
+        "<em>Product Guides</em>",
+        "<b>fiber</b>, \u0000sla",
         "Infographic",
         "Published",
         "",
@@ -284,12 +391,14 @@ describe("Resource Library filtering, mapping, and sanitisation", () => {
     assert.equal(candidates[0].item.id, "GOOD-CLEAN");
     assert.equal(candidates[0].item.name, "Clean Title");
     assert.equal(candidates[0].item.description, "alert(1)Helpful overview here.");
+    assert.equal(candidates[0].item.category, "Product Guides");
+    assert.deepEqual(candidates[0].item.tags, ["fiber", "sla"]);
     assert.equal(candidates[0].item.audience, "All Staff");
     // Invalid Thumbnail column URL is dropped to null
     assert.equal(candidates[0].item.thumbnailUrl, null);
   });
 
-  it("parses and formats dates like '06-Dec-2026' and extracts Drive file IDs", () => {
+  it("parses and formats dates like '06-Dec-2026' and extracts Drive/YouTube IDs", () => {
     assert.equal(parseSheetDate("06-Dec-2026"), "2026-12-06");
     assert.equal(formatUpdatedDate("2026-12-06"), "6 Dec 2026");
     assert.equal(parseSheetDate("not-a-date"), null);
@@ -328,6 +437,237 @@ describe("Resource Library filtering, mapping, and sanitisation", () => {
   });
 });
 
+describe("Lists tab category ordering, grouping, fallback, and cross-category filtering", () => {
+  it("reads category names and display order from the Lists tab without hard-coding", () => {
+    const listsRows: string[][] = [
+      ["Format", "Status", "Category", "Order"],
+      ["PDF", "Published", "Sales Enablement", "3"],
+      ["Video", "Draft", "Onboarding", "1"],
+      ["PPT", "Review", "Network Operations", "2"],
+      ["", "", "Compliance & Policy", ""],
+    ];
+
+    const categories = parseCategoryListRows(listsRows);
+    assert.deepEqual(categories, [
+      { name: "Onboarding", order: 1 },
+      { name: "Network Operations", order: 2 },
+      { name: "Sales Enablement", order: 3 },
+      { name: "Compliance & Policy", order: 4 },
+    ]);
+  });
+
+  it("supports 'Display Order' / 'Category Order' headers and prefers the order column paired with Category", () => {
+    const listsRows: string[][] = [
+      ["Format", "Order", "Category", "Category Order"],
+      ["PDF", "10", "Service Delivery", "20"],
+      ["Video", "1", "Customer Stories", "5"],
+    ];
+
+    const categories = parseCategoryListRows(listsRows);
+    assert.deepEqual(categories, [
+      { name: "Customer Stories", order: 5 },
+      { name: "Service Delivery", order: 20 },
+    ]);
+  });
+
+  it("groups by category in Lists tab order, hides empty categories, and sorts newest-first per section", () => {
+    const categories: LibraryCategory[] = [
+      { name: "Sales Enablement", order: 3 },
+      { name: "Onboarding", order: 1 },
+      { name: "Empty Category", order: 2 },
+    ];
+
+    const items: LibraryItem[] = [
+      makeItem({ id: "S1", name: "Pitch Deck", category: "Sales Enablement", lastUpdated: "2026-12-01" }),
+      makeItem({ id: "O1", name: "Day 1 Checklist", category: "onboarding", lastUpdated: "2026-12-02" }),
+      makeItem({ id: "O2", name: "Portal Tour", category: "Onboarding", lastUpdated: "2026-12-10" }),
+      makeItem({ id: "O3", name: "Security Basics", category: "Onboarding", lastUpdated: "2026-12-07" }),
+      makeItem({ id: "O4", name: "IT Setup", category: "Onboarding", lastUpdated: "2026-12-05" }),
+      makeItem({ id: "O5", name: "Culture Guide", category: "Onboarding", lastUpdated: "2026-12-09" }),
+    ];
+
+    const sections = groupLibraryItemsByCategory(items, categories);
+
+    // Ordered by Lists tab (Onboarding=1, Sales Enablement=3); Empty Category=2 is hidden
+    assert.deepEqual(
+      sections.map((s) => s.category),
+      ["Onboarding", "Sales Enablement"]
+    );
+    assert.equal(sections.some((s) => s.category === "Empty Category"), false);
+
+    // Onboarding items sorted newest-first so top 4 are the 4 newest
+    assert.deepEqual(
+      sections[0].items.slice(0, 4).map((i) => i.id),
+      ["O2", "O5", "O3", "O4"]
+    );
+  });
+
+  it("places items with a missing or unknown category into a final 'More resources' section", () => {
+    const categories: LibraryCategory[] = [
+      { name: "Onboarding", order: 1 },
+      { name: "Product Guides", order: 2 },
+    ];
+
+    const items: LibraryItem[] = [
+      makeItem({ id: "UNK-1", name: "Legacy Runbook", category: "Unlisted Team", lastUpdated: "2026-12-08" }),
+      makeItem({ id: "MISS-1", name: "Orphaned Cached Doc", category: "", lastUpdated: "2026-12-11" }),
+      makeItem({ id: "KNOWN-1", name: "Welcome Guide", category: "Onboarding", lastUpdated: "2026-12-06" }),
+    ];
+
+    const sections = groupLibraryItemsByCategory(items, categories);
+    assert.deepEqual(
+      sections.map((s) => s.category),
+      ["Onboarding", MORE_RESOURCES_CATEGORY]
+    );
+    assert.equal(sections[1].isFallback, true);
+    assert.deepEqual(
+      sections[1].items.map((i) => i.id),
+      ["MISS-1", "UNK-1"]
+    );
+  });
+
+  it("applies format filter across all categories and hides categories with no matching cards", () => {
+    const categories: LibraryCategory[] = [
+      { name: "Onboarding", order: 1 },
+      { name: "Product Guides", order: 2 },
+      { name: "Sales Enablement", order: 3 },
+    ];
+
+    const items: LibraryItem[] = [
+      makeItem({ id: "ON-PDF", category: "Onboarding", format: "PDF", lastUpdated: "2026-12-09" }),
+      makeItem({ id: "ON-VID", category: "Onboarding", format: "Video", lastUpdated: "2026-12-10" }),
+      makeItem({ id: "PG-PPT", category: "Product Guides", format: "PPT", lastUpdated: "2026-12-08" }),
+      makeItem({ id: "SE-PDF", category: "Sales Enablement", format: "PDF", lastUpdated: "2026-12-07" }),
+      makeItem({ id: "UNK-PDF", category: "Other Stuff", format: "PDF", lastUpdated: "2026-12-06" }),
+    ];
+
+    const pdfItems = filterLibraryItems(items, { format: "PDF" });
+    const pdfSections = groupLibraryItemsByCategory(pdfItems, categories);
+
+    // Product Guides has only a PPT so it is hidden; PDF applies across Onboarding, Sales Enablement, and More resources
+    assert.deepEqual(
+      pdfSections.map((s) => s.category),
+      ["Onboarding", "Sales Enablement", MORE_RESOURCES_CATEGORY]
+    );
+    assert.deepEqual(
+      pdfSections.map((s) => s.items.map((i) => i.id)),
+      [["ON-PDF"], ["SE-PDF"], ["UNK-PDF"]]
+    );
+
+    // Switching back to "All" restores all categories with published items
+    const allSections = groupLibraryItemsByCategory(
+      filterLibraryItems(items, { format: "All" }),
+      categories
+    );
+    assert.deepEqual(
+      allSections.map((s) => s.category),
+      ["Onboarding", "Product Guides", "Sales Enablement", MORE_RESOURCES_CATEGORY]
+    );
+  });
+
+  it("filters by search query matching name, description, category, and tags", () => {
+    const items: LibraryItem[] = [
+      makeItem({
+        id: "A",
+        name: "Enterprise Fiber Playbook",
+        description: "Provisioning steps for business links.",
+        category: "Network Operations",
+        tags: ["fttx", "sla"],
+        format: "PDF",
+      }),
+      makeItem({
+        id: "B",
+        name: "Customer Pitch Deck",
+        description: "Covers managed Wi-Fi and failover.",
+        category: "Sales Enablement",
+        tags: ["wireless", "q4"],
+        format: "PPT",
+      }),
+    ];
+
+    // Match by name
+    assert.deepEqual(
+      filterLibraryItems(items, { query: "playbook" }).map((i) => i.id),
+      ["A"]
+    );
+    // Match by description
+    assert.deepEqual(
+      filterLibraryItems(items, { query: "failover" }).map((i) => i.id),
+      ["B"]
+    );
+    // Match by category
+    assert.deepEqual(
+      filterLibraryItems(items, { query: "sales enablement" }).map((i) => i.id),
+      ["B"]
+    );
+    // Match by tags
+    assert.deepEqual(
+      filterLibraryItems(items, { query: "fttx" }).map((i) => i.id),
+      ["A"]
+    );
+    // Combined search + format filter
+    assert.deepEqual(
+      filterLibraryItems(items, { format: "PDF", query: "wireless" }),
+      []
+    );
+    assert.deepEqual(
+      filterLibraryItems(items, { format: "PPT", query: "wireless" }).map((i) => i.id),
+      ["B"]
+    );
+  });
+
+  it("builds visible Category chips from Lists order and filters the flat list by category chip (including More resources)", () => {
+    const categories: LibraryCategory[] = [
+      { name: "Sales Enablement", order: 3 },
+      { name: "Onboarding", order: 1 },
+      { name: "Empty Category", order: 2 },
+    ];
+
+    const items: LibraryItem[] = [
+      makeItem({ id: "ON-1", name: "Welcome Pack", category: "onboarding", tags: ["day1"] }),
+      makeItem({ id: "SE-1", name: "Wi-Fi Pitch", category: "Sales Enablement", tags: ["wifi"] }),
+      makeItem({ id: "UNK-1", name: "Legacy Guide", category: "Other Team", tags: ["archive"] }),
+      makeItem({ id: "MISS-1", name: "No Category Item", category: "", tags: ["misc"] }),
+    ];
+
+    // Chips follow Lists order, omit empty categories, and put "More resources" last
+    assert.deepEqual(getVisibleCategoryNames(items, categories), [
+      "Onboarding",
+      "Sales Enablement",
+      MORE_RESOURCES_CATEGORY,
+    ]);
+
+    assert.equal(resolveItemCategory(items[0], categories), "Onboarding");
+    assert.equal(resolveItemCategory(items[2], categories), MORE_RESOURCES_CATEGORY);
+    assert.equal(resolveItemCategory(items[3], categories), MORE_RESOURCES_CATEGORY);
+
+    // Filter by a Lists category chip
+    assert.deepEqual(
+      filterLibraryItems(items, { category: "Onboarding", categories }).map((i) => i.id),
+      ["ON-1"]
+    );
+
+    // Filter by "More resources" chip catches both unknown and missing categories
+    assert.deepEqual(
+      filterLibraryItems(items, {
+        category: MORE_RESOURCES_CATEGORY,
+        categories,
+      }).map((i) => i.id),
+      ["UNK-1", "MISS-1"]
+    );
+
+    // Combined category chip + search query
+    assert.deepEqual(
+      filterLibraryItems(items, {
+        category: MORE_RESOURCES_CATEGORY,
+        categories,
+        query: "archive",
+      }).map((i) => i.id),
+      ["UNK-1"]
+    );
+  });
+});
+
 describe("Thumbnail sync and placeholder behaviour", () => {
   function createMemoryStorage(): {
     storage: ThumbnailStorage;
@@ -361,6 +701,8 @@ describe("Thumbnail sync and placeholder behaviour", () => {
         "RES-SLIDE",
         "Q4 Network Architecture",
         "Overview slides.",
+        "Network Operations",
+        "architecture",
         "PPT",
         "Published",
         "",
@@ -378,6 +720,8 @@ describe("Thumbnail sync and placeholder behaviour", () => {
         "RES-NOTHUMB",
         "Training Animation",
         "File without Drive thumbnail.",
+        "Onboarding",
+        "training",
         "Animation",
         "Published",
         "",
@@ -460,6 +804,8 @@ describe("Thumbnail sync and placeholder behaviour", () => {
         "RES-YT",
         "NOC Explainer Video",
         "Walkthrough of our managed network operations center.",
+        "Network Operations",
+        "noc, video",
         "Video",
         "Published",
         "",
@@ -534,7 +880,7 @@ describe("Thumbnail sync and placeholder behaviour", () => {
 });
 
 describe("Error fallback caching", () => {
-  it("falls back to last cached items and hides raw error details when upstream fails", async () => {
+  it("falls back to last cached items and categories and hides raw error details when upstream fails", async () => {
     let stored: LibrarySnapshot | null = null;
     const snapshotStore: LibrarySnapshotStore = {
       async read() {
@@ -549,16 +895,21 @@ describe("Error fallback caching", () => {
       id: "RES-99",
       name: "Cached Guide",
       description: "Previously fetched resource.",
+      category: "Onboarding",
+      tags: ["cached"],
       format: "PDF",
       audience: "Staff",
       link: "https://drive.google.com/file/d/7AbCdEfGhIjKlMnOpQrStUv/view",
       lastUpdated: "2026-12-06",
       thumbnailUrl: null,
     };
+    const sampleCategories: LibraryCategory[] = [
+      { name: "Onboarding", order: 1 },
+    ];
 
     const healthyAdapter: LibraryAdapter = {
-      async getItems() {
-        return [sampleItem];
+      async getLibraryData() {
+        return { items: [sampleItem], categories: sampleCategories };
       },
     };
 
@@ -566,9 +917,10 @@ describe("Error fallback caching", () => {
     assert.equal(ok.error, false);
     assert.equal(ok.stale, false);
     assert.equal(ok.items.length, 1);
+    assert.deepEqual(ok.categories, sampleCategories);
 
     const brokenAdapter: LibraryAdapter = {
-      async getItems() {
+      async getLibraryData() {
         throw new Error("SECRET_INTERNAL_STACK_TRACE_12345");
       },
     };
@@ -587,6 +939,7 @@ describe("Error fallback caching", () => {
       assert.equal(fallback.error, true);
       assert.equal(fallback.stale, true);
       assert.deepEqual(fallback.items, [sampleItem]);
+      assert.deepEqual(fallback.categories, sampleCategories);
       assert.equal(
         JSON.stringify(fallback).includes("SECRET_INTERNAL_STACK_TRACE_12345"),
         false

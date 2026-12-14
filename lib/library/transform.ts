@@ -1,4 +1,9 @@
-import type { LibraryItem } from "./types";
+import {
+  MORE_RESOURCES_CATEGORY,
+  type LibraryCategory,
+  type LibraryCategorySection,
+  type LibraryItem,
+} from "./types";
 
 const MONTHS: Record<string, number> = {
   jan: 0,
@@ -99,6 +104,26 @@ export function normalizeFormat(raw: unknown): string {
   if (!clean) return "PDF";
   const alias = FORMAT_ALIASES[clean.toLowerCase()];
   return alias ?? clean;
+}
+
+/**
+ * Parses an optional comma-separated Tags cell into sanitised, deduplicated tags.
+ */
+export function parseTags(raw: unknown): string[] {
+  if (typeof raw !== "string") return [];
+  const seen = new Set<string>();
+  const tags: string[] = [];
+
+  for (const part of raw.split(",")) {
+    const clean = sanitiseText(part, 50);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    tags.push(clean);
+  }
+
+  return tags;
 }
 
 /**
@@ -277,13 +302,125 @@ function normalizeHeader(header: string): string {
   return header.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+const CATEGORY_LIST_HEADERS = new Set([
+  "category",
+  "categories",
+  "category name",
+]);
+
+const CATEGORY_ORDER_HEADERS = new Set([
+  "category order",
+  "display order",
+  "sort order",
+  "order",
+]);
+
+/**
+ * Parses the "Lists" tab rows (row 1 = headers) to read category names and
+ * display order without hard-coding categories.
+ */
+export function parseCategoryListRows(rows: string[][]): LibraryCategory[] {
+  if (!Array.isArray(rows) || rows.length < 2) return [];
+
+  const headers = rows[0].map((h) => normalizeHeader(String(h ?? "")));
+  const categoryIdx = headers.findIndex((h) => CATEGORY_LIST_HEADERS.has(h));
+  if (categoryIdx === -1) return [];
+
+  // Resolve the order column by header name, preferring "category order" or
+  // an order column adjacent to the Category column when Lists holds multiple tables.
+  const orderCandidates: Array<{ idx: number; header: string }> = [];
+  headers.forEach((h, idx) => {
+    if (idx !== categoryIdx && CATEGORY_ORDER_HEADERS.has(h)) {
+      orderCandidates.push({ idx, header: h });
+    }
+  });
+
+  const explicitCategoryOrder = orderCandidates.find(
+    (c) => c.header === "category order"
+  );
+  const adjacentOrder = orderCandidates.find(
+    (c) => Math.abs(c.idx - categoryIdx) === 1
+  );
+  const orderIdx =
+    explicitCategoryOrder?.idx ??
+    adjacentOrder?.idx ??
+    orderCandidates[0]?.idx;
+
+  type ParsedEntry = {
+    name: string;
+    parsedOrder: number | null;
+    rowIndex: number;
+  };
+
+  const entries: ParsedEntry[] = [];
+  const seen = new Set<string>();
+
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+    if (!Array.isArray(row)) continue;
+
+    const name = sanitiseText(row[categoryIdx], 100);
+    if (!name) continue;
+
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    let parsedOrder: number | null = null;
+    if (orderIdx !== undefined) {
+      const rawOrder = sanitiseText(row[orderIdx], 32);
+      if (rawOrder !== "") {
+        const num = Number(rawOrder);
+        if (Number.isFinite(num)) {
+          parsedOrder = num;
+        }
+      }
+    }
+
+    entries.push({ name, parsedOrder, rowIndex: i });
+  }
+
+  let maxFiniteOrder = 0;
+  let hasFiniteOrder = false;
+  for (const entry of entries) {
+    if (entry.parsedOrder !== null) {
+      if (!hasFiniteOrder || entry.parsedOrder > maxFiniteOrder) {
+        maxFiniteOrder = entry.parsedOrder;
+        hasFiniteOrder = true;
+      }
+    }
+  }
+
+  let fallbackOrder = hasFiniteOrder ? Math.floor(maxFiniteOrder) + 1 : 1;
+  const resolved = entries.map((entry) => ({
+    name: entry.name,
+    order: entry.parsedOrder !== null ? entry.parsedOrder : fallbackOrder++,
+    hasExplicitOrder: entry.parsedOrder !== null,
+    rowIndex: entry.rowIndex,
+  }));
+
+  resolved.sort((a, b) => {
+    if (a.hasExplicitOrder !== b.hasExplicitOrder) {
+      return a.hasExplicitOrder ? -1 : 1;
+    }
+    if (a.order !== b.order) {
+      return a.order - b.order;
+    }
+    return a.rowIndex - b.rowIndex;
+  });
+
+  return resolved.map(({ name, order }) => ({ name, order }));
+}
+
 /**
  * Filters and maps raw 2D sheet rows (row 1 = headers) into strictly allowlisted
  * LibraryItem candidates, sorted newest-first by `lastUpdated`.
  *
  * Rules:
+ * - Reads all columns by header name, never by column position.
  * - Status must be exactly "Published" after trimming whitespace.
  * - "Link to file" must be non-empty and a valid https:// URL.
+ * - "Category" must be non-empty.
  * - Never includes Assigned to, % Complete, Due date, Priority, Notes, or Flag.
  */
 export function parseSheetRows(rows: string[][]): MappedRowCandidate[] {
@@ -320,9 +457,14 @@ export function parseSheetRows(rows: string[][]): MappedRowCandidate[] {
     const link = sanitiseHttpsUrl(rawLink);
     if (!link) continue;
 
+    // Category must be non-empty
+    const category = sanitiseText(cell(row, "category"), 100);
+    if (!category) continue;
+
     const id = sanitiseText(cell(row, "id"), 64) || `resource-${i}`;
     const name = sanitiseText(cell(row, "name"), 160) || "Untitled resource";
     const description = sanitiseText(cell(row, "description"), 400);
+    const tags = parseTags(cell(row, "tags"));
     const format = normalizeFormat(cell(row, "format"));
     const audience = sanitiseText(cell(row, "audience"), 60) || "Staff";
     const lastUpdated = parseSheetDate(cell(row, "last updated"));
@@ -334,11 +476,13 @@ export function parseSheetRows(rows: string[][]): MappedRowCandidate[] {
     const driveFileId = extractDriveFileId(link);
     const youtubeVideoId = driveFileId ? null : extractYouTubeVideoId(link);
 
-    // Strictly construct only the 8 allowlisted properties
+    // Strictly construct only the 10 allowlisted properties
     const item: LibraryItem = {
       id,
       name,
       description,
+      category,
+      tags,
       format,
       audience,
       link,
@@ -369,4 +513,167 @@ export function compareLibraryItems(a: LibraryItem, b: LibraryItem): number {
     return 1;
   }
   return a.name.localeCompare(b.name);
+}
+
+/**
+ * Resolves an item's display category against the ordered categories from the
+ * "Lists" tab. Items with a missing or unknown category resolve to "More resources".
+ */
+export function resolveItemCategory(
+  item: LibraryItem,
+  categories: LibraryCategory[]
+): string {
+  const key = (item.category ?? "").trim().toLowerCase();
+  if (!key) return MORE_RESOURCES_CATEGORY;
+
+  for (const cat of categories) {
+    const trimmed = cat.name.trim();
+    if (trimmed && trimmed.toLowerCase() === key) {
+      return trimmed;
+    }
+  }
+
+  return MORE_RESOURCES_CATEGORY;
+}
+
+/**
+ * Returns the ordered list of category names that have at least one item,
+ * following the "Lists" tab order with "More resources" last (if non-empty).
+ */
+export function getVisibleCategoryNames(
+  items: LibraryItem[],
+  categories: LibraryCategory[]
+): string[] {
+  return groupLibraryItemsByCategory(items, categories).map(
+    (section) => section.category
+  );
+}
+
+/**
+ * Filters items by category chip ("All" or a specific category / "More resources"),
+ * optional format, and optional search query matching name, description, category,
+ * and tags.
+ */
+export function filterLibraryItems(
+  items: LibraryItem[],
+  options: {
+    category?: string;
+    categories?: LibraryCategory[];
+    format?: string;
+    query?: string;
+  } = {}
+): LibraryItem[] {
+  const categoryFilter = options.category?.trim().toLowerCase() ?? "all";
+  const applyCategory = categoryFilter !== "" && categoryFilter !== "all";
+
+  const formatFilter = options.format?.trim().toLowerCase() ?? "all";
+  const applyFormat = formatFilter !== "" && formatFilter !== "all";
+
+  const queryTokens = (options.query ?? "")
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  return items.filter((item) => {
+    if (applyCategory) {
+      const resolvedCategory = options.categories
+        ? resolveItemCategory(item, options.categories)
+        : (item.category ?? "").trim() || MORE_RESOURCES_CATEGORY;
+      if (resolvedCategory.toLowerCase() !== categoryFilter) {
+        return false;
+      }
+    }
+
+    if (applyFormat && item.format.trim().toLowerCase() !== formatFilter) {
+      return false;
+    }
+
+    if (queryTokens.length > 0) {
+      const haystack = [
+        item.name,
+        item.description,
+        item.category,
+        ...(Array.isArray(item.tags) ? item.tags : []),
+      ]
+        .join(" ")
+        .toLowerCase();
+
+      if (!queryTokens.every((token) => haystack.includes(token))) {
+        return false;
+      }
+    }
+
+    return true;
+  });
+}
+
+/**
+ * Groups items by category using the display order from the "Lists" tab.
+ * - Categories with no matching items are omitted.
+ * - Items within each category are sorted newest-first.
+ * - Items with a missing or unknown category go into a final "More resources" section.
+ */
+export function groupLibraryItemsByCategory(
+  items: LibraryItem[],
+  categories: LibraryCategory[]
+): LibraryCategorySection[] {
+  const orderedCategories = categories
+    .map((cat, idx) => ({
+      name: cat.name.trim(),
+      order: cat.order,
+      idx,
+    }))
+    .filter((cat) => cat.name.length > 0)
+    .sort((a, b) => (a.order !== b.order ? a.order - b.order : a.idx - b.idx));
+
+  const canonicalByKey = new Map<string, string>();
+  const buckets = new Map<string, LibraryItem[]>();
+
+  for (const cat of orderedCategories) {
+    const key = cat.name.toLowerCase();
+    if (!canonicalByKey.has(key)) {
+      canonicalByKey.set(key, cat.name);
+      buckets.set(cat.name, []);
+    }
+  }
+
+  const fallbackKey = MORE_RESOURCES_CATEGORY.toLowerCase();
+  const fallbackListedName = canonicalByKey.get(fallbackKey);
+  const moreResources: LibraryItem[] = [];
+
+  for (const item of items) {
+    const key = (item.category ?? "").trim().toLowerCase();
+    const matchedName = key ? canonicalByKey.get(key) : undefined;
+    if (matchedName) {
+      buckets.get(matchedName)!.push(item);
+    } else if (fallbackListedName) {
+      buckets.get(fallbackListedName)!.push(item);
+    } else {
+      moreResources.push(item);
+    }
+  }
+
+  const sections: LibraryCategorySection[] = [];
+
+  for (const [categoryName, bucketItems] of buckets.entries()) {
+    if (bucketItems.length === 0) continue;
+    bucketItems.sort(compareLibraryItems);
+    sections.push({
+      category: categoryName,
+      items: bucketItems,
+      isFallback: categoryName.toLowerCase() === fallbackKey,
+    });
+  }
+
+  if (moreResources.length > 0) {
+    moreResources.sort(compareLibraryItems);
+    sections.push({
+      category: MORE_RESOURCES_CATEGORY,
+      items: moreResources,
+      isFallback: true,
+    });
+  }
+
+  return sections;
 }

@@ -1,10 +1,39 @@
 import "server-only";
 import { getGoogleAccessToken } from "./google-auth";
-import { fetchTrackerSheetRows } from "./sheets";
+import { fetchListsSheetRows, fetchTrackerSheetRows } from "./sheets";
 import type { LibrarySnapshotStore } from "./snapshot";
 import { syncThumbnailsForCandidates } from "./thumbnails";
-import { parseSheetRows } from "./transform";
-import type { LibraryAdapter, LibraryItem, LibraryResult } from "./types";
+import { parseCategoryListRows, parseSheetRows } from "./transform";
+import type {
+  LibraryAdapter,
+  LibraryAdapterData,
+  LibraryCategory,
+  LibraryItem,
+  LibraryResult,
+} from "./types";
+
+function normalizeCachedItems(items: LibraryItem[]): LibraryItem[] {
+  return items.map((item) => ({
+    ...item,
+    category: typeof item.category === "string" ? item.category : "",
+    tags: Array.isArray(item.tags)
+      ? item.tags.filter((tag): tag is string => typeof tag === "string")
+      : [],
+  }));
+}
+
+function normalizeCachedCategories(
+  categories: LibraryCategory[] | undefined
+): LibraryCategory[] {
+  if (!Array.isArray(categories)) return [];
+  return categories.filter(
+    (c): c is LibraryCategory =>
+      Boolean(c) &&
+      typeof c.name === "string" &&
+      typeof c.order === "number" &&
+      Number.isFinite(c.order)
+  );
+}
 
 /**
  * Google Sheets implementation of `LibraryAdapter`.
@@ -12,11 +41,18 @@ import type { LibraryAdapter, LibraryItem, LibraryResult } from "./types";
  */
 export function createSheetsLibraryAdapter(): LibraryAdapter {
   return {
-    async getItems(): Promise<LibraryItem[]> {
+    async getLibraryData(): Promise<LibraryAdapterData> {
       const accessToken = await getGoogleAccessToken();
-      const rows = await fetchTrackerSheetRows({ accessToken });
-      const candidates = parseSheetRows(rows);
-      return syncThumbnailsForCandidates(candidates, { accessToken });
+      const [trackerRows, listsRows] = await Promise.all([
+        fetchTrackerSheetRows({ accessToken }),
+        fetchListsSheetRows({ accessToken }),
+      ]);
+      const categories = parseCategoryListRows(listsRows);
+      const candidates = parseSheetRows(trackerRows);
+      const items = await syncThumbnailsForCandidates(candidates, {
+        accessToken,
+      });
+      return { items, categories };
     },
   };
 }
@@ -31,11 +67,12 @@ export async function loadLibraryItemsFromAdapter(
   snapshotStore: LibrarySnapshotStore
 ): Promise<LibraryResult> {
   try {
-    const items = await adapter.getItems();
+    const { items, categories } = await adapter.getLibraryData();
     const fetchedAt = new Date().toISOString();
-    await snapshotStore.write({ items, fetchedAt });
+    await snapshotStore.write({ items, categories, fetchedAt });
     return {
       items,
+      categories,
       stale: false,
       error: false,
       fetchedAt,
@@ -45,7 +82,8 @@ export async function loadLibraryItemsFromAdapter(
     const cached = await snapshotStore.read();
     if (cached) {
       return {
-        items: cached.items,
+        items: normalizeCachedItems(cached.items),
+        categories: normalizeCachedCategories(cached.categories),
         stale: true,
         error: true,
         fetchedAt: cached.fetchedAt,
@@ -53,6 +91,7 @@ export async function loadLibraryItemsFromAdapter(
     }
     return {
       items: [],
+      categories: [],
       stale: false,
       error: true,
       fetchedAt: null,

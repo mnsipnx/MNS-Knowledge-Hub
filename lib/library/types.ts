@@ -8,6 +8,13 @@ export const LIBRARY_FORMATS = [
 
 export type KnownLibraryFormat = (typeof LIBRARY_FORMATS)[number];
 
+export const MORE_RESOURCES_CATEGORY = "More resources";
+
+export type LibraryCategory = {
+  name: string;
+  order: number;
+};
+
 /**
  * Strictly allowlisted shape returned to the staff UI and `/api/library`.
  * Internal tracker columns (`Assigned to`, `% Complete`, `Due date`,
@@ -17,6 +24,8 @@ export type LibraryItem = {
   id: string;
   name: string;
   description: string;
+  category: string;
+  tags: string[];
   format: string;
   audience: string;
   link: string;
@@ -24,8 +33,20 @@ export type LibraryItem = {
   thumbnailUrl: string | null;
 };
 
+export type LibraryCategorySection = {
+  category: string;
+  items: LibraryItem[];
+  isFallback: boolean;
+};
+
+export type LibraryAdapterData = {
+  items: LibraryItem[];
+  categories: LibraryCategory[];
+};
+
 export type LibraryResult = {
   items: LibraryItem[];
+  categories: LibraryCategory[];
   stale: boolean;
   error: boolean;
   fetchedAt: string | null;
@@ -36,7 +57,7 @@ export type LibraryResult = {
  * for a database (e.g. Supabase Postgres) without changing callers.
  */
 export interface LibraryAdapter {
-  getItems(): Promise<LibraryItem[]>;
+  getLibraryData(): Promise<LibraryAdapterData>;
 }
 
 export const LIBRARY_CACHE_TAG = "resource-library";

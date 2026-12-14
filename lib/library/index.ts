@@ -15,8 +15,12 @@ export {
   LIBRARY_CACHE_TAG,
   LIBRARY_FORMATS,
   LIBRARY_REVALIDATE_SECONDS,
+  MORE_RESOURCES_CATEGORY,
   type KnownLibraryFormat,
   type LibraryAdapter,
+  type LibraryAdapterData,
+  type LibraryCategory,
+  type LibraryCategorySection,
   type LibraryItem,
   type LibraryResult,
 } from "./types";

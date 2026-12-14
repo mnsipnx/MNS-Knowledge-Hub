@@ -7,18 +7,31 @@ import {
   shouldUsePlaceholder,
   type PlaceholderIconKind,
 } from "@/lib/library/placeholder";
-import { formatUpdatedDate } from "@/lib/library/transform";
 import {
-  LIBRARY_FORMATS,
-  type LibraryItem,
-} from "@/lib/library/types";
+  filterLibraryItems,
+  formatUpdatedDate,
+  getVisibleCategoryNames,
+} from "@/lib/library/transform";
+import type { LibraryCategory, LibraryItem } from "@/lib/library/types";
 import { btnOutlineRed, chip, chipActive } from "@/lib/ui";
 
-const FILTER_OPTIONS = ["All", ...LIBRARY_FORMATS] as const;
-type FilterOption = (typeof FILTER_OPTIONS)[number];
+function resolveInitialCategory(
+  initialCategory: string | null | undefined,
+  categoryOptions: string[]
+): string {
+  if (!initialCategory) return "All";
+  const target = initialCategory.trim().toLowerCase();
+  const match = categoryOptions.find((opt) => opt.toLowerCase() === target);
+  return match ?? "All";
+}
 
-function FormatIcon({ kind }: { kind: PlaceholderIconKind }) {
-  const shared = "h-8 w-8 text-util";
+function FormatIcon({
+  kind,
+  className = "h-8 w-8 text-util",
+}: {
+  kind: PlaceholderIconKind;
+  className?: string;
+}) {
   switch (kind) {
     case "PDF":
       return (
@@ -30,7 +43,7 @@ function FormatIcon({ kind }: { kind: PlaceholderIconKind }) {
           strokeWidth={1.75}
           strokeLinecap="round"
           strokeLinejoin="round"
-          className={shared}
+          className={className}
         >
           <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
           <path d="M14 2v6h6" />
@@ -48,10 +61,14 @@ function FormatIcon({ kind }: { kind: PlaceholderIconKind }) {
           strokeWidth={1.75}
           strokeLinecap="round"
           strokeLinejoin="round"
-          className={shared}
+          className={className}
         >
           <rect x="2.5" y="4.5" width="19" height="15" rx="2.5" />
-          <polygon points="10 9 15.5 12 10 15 10 9" fill="currentColor" stroke="none" />
+          <polygon
+            points="10 9 15.5 12 10 15 10 9"
+            fill="currentColor"
+            stroke="none"
+          />
         </svg>
       );
     case "Infographic":
@@ -64,7 +81,7 @@ function FormatIcon({ kind }: { kind: PlaceholderIconKind }) {
           strokeWidth={1.75}
           strokeLinecap="round"
           strokeLinejoin="round"
-          className={shared}
+          className={className}
         >
           <rect x="3" y="3" width="18" height="18" rx="2.5" />
           <path d="M8 17v-5" />
@@ -82,7 +99,7 @@ function FormatIcon({ kind }: { kind: PlaceholderIconKind }) {
           strokeWidth={1.75}
           strokeLinecap="round"
           strokeLinejoin="round"
-          className={shared}
+          className={className}
         >
           <rect x="2.5" y="4" width="19" height="12.5" rx="2" />
           <path d="M12 16.5V20" />
@@ -101,12 +118,16 @@ function FormatIcon({ kind }: { kind: PlaceholderIconKind }) {
           strokeWidth={1.75}
           strokeLinecap="round"
           strokeLinejoin="round"
-          className={shared}
+          className={className}
         >
           <rect x="3" y="5" width="18" height="14" rx="2.5" />
           <path d="M7 5v14" />
           <path d="M17 5v14" />
-          <path d="M11 10.5 14 12l-3 1.5v-3Z" fill="currentColor" stroke="none" />
+          <path
+            d="M11 10.5 14 12l-3 1.5v-3Z"
+            fill="currentColor"
+            stroke="none"
+          />
         </svg>
       );
     default:
@@ -119,7 +140,7 @@ function FormatIcon({ kind }: { kind: PlaceholderIconKind }) {
           strokeWidth={1.75}
           strokeLinecap="round"
           strokeLinejoin="round"
-          className={shared}
+          className={className}
         >
           <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
           <path d="M14 2v6h6" />
@@ -133,6 +154,8 @@ function ResourceCard({ item }: { item: LibraryItem }) {
   const showPlaceholder = shouldUsePlaceholder(item.thumbnailUrl, imageFailed);
   const placeholderKind = getPlaceholderIconKind(item.format);
   const formattedDate = formatUpdatedDate(item.lastUpdated);
+  const visibleTags = item.tags.slice(0, 3);
+  const extraTagCount = item.tags.length - visibleTags.length;
 
   return (
     <a
@@ -174,9 +197,15 @@ function ResourceCard({ item }: { item: LibraryItem }) {
           </>
         )}
 
-        {/* Format badge */}
-        <span className="absolute top-2.5 left-2.5 z-10 inline-flex items-center gap-1.5 rounded-full bg-util/90 px-2.5 py-0.5 font-heading text-[11px] font-semibold text-white shadow-sm ring-1 ring-white/15 backdrop-blur-sm">
-          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-brand-red" />
+        {/* Format icon + label badge */}
+        <span
+          data-format-badge={item.format}
+          className="absolute top-2.5 left-2.5 z-10 inline-flex items-center gap-1.5 rounded-full bg-util/90 px-2.5 py-0.5 font-heading text-[11px] font-semibold text-white shadow-sm ring-1 ring-white/15 backdrop-blur-sm"
+        >
+          <FormatIcon
+            kind={placeholderKind}
+            className="h-3.5 w-3.5 shrink-0 text-white"
+          />
           {item.format}
         </span>
       </div>
@@ -195,6 +224,24 @@ function ResourceCard({ item }: { item: LibraryItem }) {
           <p className="mt-1.5 font-sans text-[13px] text-muted">
             Open resource in a new tab.
           </p>
+        )}
+
+        {visibleTags.length > 0 && (
+          <div className="mt-2.5 flex flex-wrap gap-1">
+            {visibleTags.map((tag) => (
+              <span
+                key={tag}
+                className="inline-flex items-center rounded-full bg-surface-alt px-2 py-0.5 font-sans text-[10px] font-medium text-muted"
+              >
+                {tag}
+              </span>
+            ))}
+            {extraTagCount > 0 && (
+              <span className="inline-flex items-center rounded-full bg-surface-alt px-2 py-0.5 font-sans text-[10px] font-medium text-muted">
+                +{extraTagCount}
+              </span>
+            )}
+          </div>
         )}
 
         {/* Footer: Audience chip + Updated date */}
@@ -224,13 +271,16 @@ export function ResourceLibrarySkeleton({ count = 8 }: { count?: number }) {
         <div className="h-9 w-24 animate-pulse rounded-full bg-placeholder" />
       </div>
 
-      <div className="mt-5 flex flex-wrap gap-2">
-        {FILTER_OPTIONS.map((label) => (
-          <span
-            key={label}
-            className="h-7 w-20 animate-pulse rounded-full bg-placeholder"
-          />
-        ))}
+      <div className="mt-5 flex flex-col gap-3">
+        <div className="h-10 w-full animate-pulse rounded-[10px] bg-surface-alt sm:max-w-md" />
+        <div className="flex flex-wrap gap-2">
+          {Array.from({ length: 5 }).map((_, idx) => (
+            <span
+              key={idx}
+              className="h-7 w-24 animate-pulse rounded-full bg-placeholder"
+            />
+          ))}
+        </div>
       </div>
 
       <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -258,41 +308,66 @@ export function ResourceLibrarySkeleton({ count = 8 }: { count?: number }) {
 
 export type ResourceLibraryProps = {
   items: LibraryItem[];
+  categories: LibraryCategory[];
   error?: boolean;
   stale?: boolean;
   loading?: boolean;
   maxItems?: number | null;
   seeAllHref?: string | null;
+  initialCategory?: string | null;
   title?: string;
 };
 
 export default function ResourceLibrary({
   items,
+  categories,
   error = false,
   stale = false,
   loading = false,
   maxItems = 8,
   seeAllHref = "/staff/resources",
+  initialCategory = null,
   title = "Resource Library",
 }: ResourceLibraryProps) {
-  const [selectedFormat, setSelectedFormat] = useState<FilterOption>("All");
+  const categoryOptions = ["All", ...getVisibleCategoryNames(items, categories)];
+
+  const [selectedCategory, setSelectedCategory] = useState<string>(() =>
+    resolveInitialCategory(initialCategory, categoryOptions)
+  );
+  const [searchQuery, setSearchQuery] = useState("");
 
   if (loading) {
     return <ResourceLibrarySkeleton count={maxItems ?? 8} />;
   }
 
-  const filteredItems =
-    selectedFormat === "All"
-      ? items
-      : items.filter(
-          (item) =>
-            item.format.trim().toLowerCase() === selectedFormat.toLowerCase()
-        );
+  const activeCategory = categoryOptions.includes(selectedCategory)
+    ? selectedCategory
+    : "All";
+
+  const filteredItems = filterLibraryItems(items, {
+    category: activeCategory,
+    categories,
+    query: searchQuery,
+  });
 
   const visibleItems =
     typeof maxItems === "number"
       ? filteredItems.slice(0, maxItems)
       : filteredItems;
+
+  const hasActiveFilters =
+    activeCategory !== "All" || searchQuery.trim().length > 0;
+
+  const resolvedSeeAllHref = seeAllHref
+    ? activeCategory !== "All"
+      ? `${seeAllHref}?category=${encodeURIComponent(activeCategory)}`
+      : seeAllHref
+    : null;
+
+  function resetFilters() {
+    setSelectedCategory("All");
+    setSearchQuery("");
+  }
 
   return (
     <section aria-labelledby="resource-library-heading" className="mt-10">
@@ -310,8 +385,8 @@ export default function ResourceLibrary({
           </p>
         </div>
 
-        {seeAllHref && (
-          <Link href={seeAllHref} className={`${btnOutlineRed} gap-1.5`}>
+        {resolvedSeeAllHref && (
+          <Link href={resolvedSeeAllHref} className={`${btnOutlineRed} gap-1.5`}>
             See all
             <span aria-hidden="true">→</span>
           </Link>
@@ -336,30 +411,68 @@ export default function ResourceLibrary({
         </div>
       )}
 
-      {/* Format Filter Chips */}
-      <div
-        role="group"
-        aria-label="Filter resources by format"
-        className="mt-5 flex flex-wrap items-center gap-2"
-      >
-        {FILTER_OPTIONS.map((format) => {
-          const isActive = selectedFormat === format;
-          return (
+      {/* Search Box + Category Filter Chips (from Lists tab) */}
+      <div className="mt-5 flex flex-col gap-3">
+        <div className="relative w-full sm:max-w-md">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search by title, description, category, or tags…"
+            aria-label="Search resources by name, description, category, or tags"
+            className="w-full rounded-[10px] border border-border-strong bg-white py-[9px] pr-9 pl-9 font-sans text-[13px] text-ink placeholder:text-muted focus:border-ink focus:outline-none"
+          />
+          {searchQuery.length > 0 && (
             <button
-              key={format}
               type="button"
-              aria-pressed={isActive}
-              onClick={() => setSelectedFormat(format)}
-              className={
-                isActive
-                  ? `${chipActive} cursor-pointer px-3.5 py-1.5 text-xs`
-                  : `${chip} cursor-pointer px-3.5 py-1.5 text-xs text-util hover:border-border-strong hover:text-ink`
-              }
+              onClick={() => setSearchQuery("")}
+              aria-label="Clear search"
+              className="absolute top-1/2 right-2.5 inline-flex h-5 w-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-alt hover:text-ink"
             >
-              {format}
+              ×
             </button>
-          );
-        })}
+          )}
+        </div>
+
+        {categoryOptions.length > 1 && (
+          <div
+            role="group"
+            aria-label="Filter resources by category"
+            className="flex flex-wrap items-center gap-2"
+          >
+            {categoryOptions.map((category) => {
+              const isActive = activeCategory === category;
+              return (
+                <button
+                  key={category}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => setSelectedCategory(category)}
+                  className={
+                    isActive
+                      ? `${chipActive} cursor-pointer px-3.5 py-1.5 text-xs`
+                      : `${chip} cursor-pointer px-3.5 py-1.5 text-xs text-util hover:border-border-strong hover:text-ink`
+                  }
+                >
+                  {category}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Empty State or Responsive Card Grid */}
@@ -375,15 +488,19 @@ export default function ResourceLibrary({
       ) : visibleItems.length === 0 ? (
         <div className="mt-6 rounded-[14px] border border-border bg-white px-6 py-10 text-center shadow-[0_1px_1.5px_rgba(0,0,0,0.04)]">
           <p className="font-heading text-sm font-semibold text-ink">
-            No {selectedFormat} resources published yet
+            {hasActiveFilters
+              ? "No resources match your current filters"
+              : "No resources available"}
           </p>
-          <button
-            type="button"
-            onClick={() => setSelectedFormat("All")}
-            className={`${btnOutlineRed} mt-3`}
-          >
-            Show all formats
-          </button>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className={`${btnOutlineRed} mt-3`}
+            >
+              Reset filters
+            </button>
+          )}
         </div>
       ) : (
         <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">

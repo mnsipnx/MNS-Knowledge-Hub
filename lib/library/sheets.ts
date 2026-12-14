@@ -1,14 +1,19 @@
 import "server-only";
 import { getGoogleAccessToken } from "./google-auth";
 
-const SHEET_TAB_NAME = "Tracker";
-const SHEET_RANGE = `'${SHEET_TAB_NAME}'!A1:Z`;
+const TRACKER_TAB_NAME = "Tracker";
+const LISTS_TAB_NAME = "Lists";
 
-export async function fetchTrackerSheetRows(options?: {
+export type SheetFetchOptions = {
   sheetId?: string;
   accessToken?: string;
   fetchImpl?: typeof fetch;
-}): Promise<string[][]> {
+};
+
+export async function fetchSheetTabRows(
+  tabName: string,
+  options?: SheetFetchOptions
+): Promise<string[][]> {
   const sheetId = (
     options?.sheetId ??
     process.env.LIBRARY_SHEET_ID ??
@@ -20,10 +25,11 @@ export async function fetchTrackerSheetRows(options?: {
 
   const fetchImpl = options?.fetchImpl ?? fetch;
   const accessToken = options?.accessToken ?? (await getGoogleAccessToken(fetchImpl));
+  const range = `'${tabName}'!A1:Z`;
 
   const url =
     `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sheetId)}` +
-    `/values/${encodeURIComponent(SHEET_RANGE)}?valueRenderOption=FORMATTED_VALUE`;
+    `/values/${encodeURIComponent(range)}?valueRenderOption=FORMATTED_VALUE`;
 
   const res = await fetchImpl(url, {
     method: "GET",
@@ -36,7 +42,9 @@ export async function fetchTrackerSheetRows(options?: {
 
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
-    throw new Error(`Google Sheets API error (${res.status}): ${detail.slice(0, 200)}`);
+    throw new Error(
+      `Google Sheets API error for '${tabName}' (${res.status}): ${detail.slice(0, 200)}`
+    );
   }
 
   const payload = (await res.json()) as { values?: unknown[][] };
@@ -47,4 +55,16 @@ export async function fetchTrackerSheetRows(options?: {
   return payload.values.map((row) =>
     Array.isArray(row) ? row.map((cell) => (cell == null ? "" : String(cell))) : []
   );
+}
+
+export async function fetchTrackerSheetRows(
+  options?: SheetFetchOptions
+): Promise<string[][]> {
+  return fetchSheetTabRows(TRACKER_TAB_NAME, options);
+}
+
+export async function fetchListsSheetRows(
+  options?: SheetFetchOptions
+): Promise<string[][]> {
+  return fetchSheetTabRows(LISTS_TAB_NAME, options);
 }

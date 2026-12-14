@@ -32,9 +32,10 @@ Add these to `.env.local` for local development and to **Vercel → Project Sett
    - Open the Resource Library Google Sheet and share it with `GOOGLE_SERVICE_ACCOUNT_EMAIL` as **Viewer**.
    - Share the Google Drive folder(s) containing the linked PDFs, Slides/PPTs, videos, and infographics with `GOOGLE_SERVICE_ACCOUNT_EMAIL` as **Viewer** so the Drive API can read their thumbnails.
 5. **Sheet format**:
-   - Tab name must be **`Tracker`** with headers in row 1:
-     `ID`, `Name`, `Description`, `Format`, `Status`, `Assigned to`, `% Complete`, `Due date`, `Priority`, `Audience`, `Link to file`, `Notes`, `Last updated`, `Flag` (plus an optional `Thumbnail` column).
-   - Only rows where `Status` is exactly `Published` and `Link to file` is a valid `https://` URL are shown.
+   - **`Tracker` tab**: columns are read by header name in row 1 (not column position):
+     `ID`, `Name`, `Description`, `Category` (single value), `Tags` (comma-separated, optional), `Format`, `Status`, `Assigned to`, `% Complete`, `Due date`, `Priority`, `Audience`, `Link to file`, `Notes`, `Last updated`, `Flag` (plus an optional `Thumbnail` column).
+   - **`Lists` tab**: defines the category names and display order via header names (`Category` and `Order` / `Display Order` / `Category Order`). Categories are never hard-coded; the filter chips render in `Lists` order, empty categories are automatically hidden, and items whose category is missing or not in `Lists` fall under **More resources**.
+   - Only rows where `Status` is exactly `Published`, `Link to file` is a valid `https://` URL, and `Category` is non-empty are returned.
    - Thumbnails are automatically synced to Supabase Storage for **Google Drive** files (Slides/PPT, PDF, Video) and **YouTube** videos (`youtube.com/watch?v=...`, `youtu.be/...`, `youtube.com/shorts/...`). An optional `Thumbnail` column URL overrides automatic syncing.
    - Internal columns (`Assigned to`, `% Complete`, `Due date`, `Priority`, `Notes`, `Flag`) are never returned to the browser.
 
