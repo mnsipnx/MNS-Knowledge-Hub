@@ -22,6 +22,7 @@ export {
   type LibraryCategory,
   type LibraryCategorySection,
   type LibraryItem,
+  type LibraryMaterialStats,
   type LibraryResult,
 } from "./types";
 export {

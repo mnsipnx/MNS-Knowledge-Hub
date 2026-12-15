@@ -3,6 +3,7 @@ import {
   type LibraryCategory,
   type LibraryCategorySection,
   type LibraryItem,
+  type LibraryMaterialStats,
 } from "./types";
 
 const MONTHS: Record<string, number> = {
@@ -500,6 +501,47 @@ export function parseSheetRows(rows: string[][]): MappedRowCandidate[] {
 
   candidates.sort((a, b) => compareLibraryItems(a.item, b.item));
   return candidates;
+}
+
+/**
+ * Counts all non-empty material rows in the Tracker sheet and how many have
+ * status exactly "Published" (after trimming whitespace). Returns aggregate
+ * counts only — no internal tracker columns are exposed.
+ */
+export function parseSheetMaterialStats(rows: string[][]): LibraryMaterialStats {
+  if (!Array.isArray(rows) || rows.length < 2) {
+    return { publishedCount: 0, totalCount: 0 };
+  }
+
+  const headers = rows[0].map((h) => normalizeHeader(String(h ?? "")));
+  const statusIdx = headers.indexOf("status");
+
+  let totalCount = 0;
+  let publishedCount = 0;
+
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+    if (!Array.isArray(row)) continue;
+
+    const hasContent = row.some((cellVal) => {
+      const text = typeof cellVal === "string" ? cellVal : String(cellVal ?? "");
+      return sanitiseText(text, 40).length > 0;
+    });
+    if (!hasContent) continue;
+
+    totalCount++;
+    if (statusIdx !== -1) {
+      const rawStatus = row[statusIdx];
+      const status = (
+        typeof rawStatus === "string" ? rawStatus : String(rawStatus ?? "")
+      ).trim();
+      if (status === "Published") {
+        publishedCount++;
+      }
+    }
+  }
+
+  return { publishedCount, totalCount };
 }
 
 export function compareLibraryItems(a: LibraryItem, b: LibraryItem): number {

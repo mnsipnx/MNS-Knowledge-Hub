@@ -39,14 +39,21 @@ export type LibraryCategorySection = {
   isFallback: boolean;
 };
 
+export type LibraryMaterialStats = {
+  publishedCount: number;
+  totalCount: number;
+};
+
 export type LibraryAdapterData = {
   items: LibraryItem[];
   categories: LibraryCategory[];
+  stats?: LibraryMaterialStats;
 };
 
 export type LibraryResult = {
   items: LibraryItem[];
   categories: LibraryCategory[];
+  stats: LibraryMaterialStats | null;
   stale: boolean;
   error: boolean;
   fetchedAt: string | null;

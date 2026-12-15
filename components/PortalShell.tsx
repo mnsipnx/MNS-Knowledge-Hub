@@ -10,7 +10,6 @@ export const STAFF_NAV = [
   "Home",
   "Departments",
   "Documents",
-  "Templates",
   "Projects",
   "Onboarding",
 ];
@@ -19,7 +18,6 @@ const STAFF_NAV_LINKS: Record<string, string> = {
   Home: "/staff",
   Departments: "/staff/departments",
   Documents: "/staff/documents",
-  Templates: "/staff/templates",
   Projects: "/staff/projects",
   Onboarding: "/staff/onboarding",
 };

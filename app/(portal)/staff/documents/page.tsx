@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import PortalShell from "@/components/PortalShell";
+import PortalShell, { STAFF_NAV } from "@/components/PortalShell";
 import CopyLinkButton from "@/components/CopyLinkButton";
 import { requireRole } from "@/lib/auth";
 import {
@@ -18,15 +18,6 @@ import { btnOutlineRed, chip, chipActive } from "@/lib/ui";
 export const metadata: Metadata = {
   title: "Documents | Staff | MNS",
 };
-
-const STAFF_NAV = [
-  "Home",
-  "Departments",
-  "Documents",
-  "Templates",
-  "Projects",
-  "Onboarding",
-];
 
 function FilterSelect({
   name,

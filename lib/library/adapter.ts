@@ -3,12 +3,17 @@ import { getGoogleAccessToken } from "./google-auth";
 import { fetchListsSheetRows, fetchTrackerSheetRows } from "./sheets";
 import type { LibrarySnapshotStore } from "./snapshot";
 import { syncThumbnailsForCandidates } from "./thumbnails";
-import { parseCategoryListRows, parseSheetRows } from "./transform";
+import {
+  parseCategoryListRows,
+  parseSheetMaterialStats,
+  parseSheetRows,
+} from "./transform";
 import type {
   LibraryAdapter,
   LibraryAdapterData,
   LibraryCategory,
   LibraryItem,
+  LibraryMaterialStats,
   LibraryResult,
 } from "./types";
 
@@ -35,6 +40,26 @@ function normalizeCachedCategories(
   );
 }
 
+function normalizeCachedStats(
+  stats: LibraryMaterialStats | null | undefined
+): LibraryMaterialStats | null {
+  if (
+    !stats ||
+    typeof stats.publishedCount !== "number" ||
+    typeof stats.totalCount !== "number" ||
+    !Number.isFinite(stats.publishedCount) ||
+    !Number.isFinite(stats.totalCount) ||
+    stats.publishedCount < 0 ||
+    stats.totalCount < 0
+  ) {
+    return null;
+  }
+  return {
+    publishedCount: Math.floor(stats.publishedCount),
+    totalCount: Math.floor(stats.totalCount),
+  };
+}
+
 /**
  * Google Sheets implementation of `LibraryAdapter`.
  * Swap this factory for a database-backed adapter later without touching UI or routes.
@@ -49,10 +74,11 @@ export function createSheetsLibraryAdapter(): LibraryAdapter {
       ]);
       const categories = parseCategoryListRows(listsRows);
       const candidates = parseSheetRows(trackerRows);
+      const stats = parseSheetMaterialStats(trackerRows);
       const items = await syncThumbnailsForCandidates(candidates, {
         accessToken,
       });
-      return { items, categories };
+      return { items, categories, stats };
     },
   };
 }
@@ -67,12 +93,14 @@ export async function loadLibraryItemsFromAdapter(
   snapshotStore: LibrarySnapshotStore
 ): Promise<LibraryResult> {
   try {
-    const { items, categories } = await adapter.getLibraryData();
+    const { items, categories, stats: rawStats } = await adapter.getLibraryData();
+    const stats = normalizeCachedStats(rawStats);
     const fetchedAt = new Date().toISOString();
-    await snapshotStore.write({ items, categories, fetchedAt });
+    await snapshotStore.write({ items, categories, stats, fetchedAt });
     return {
       items,
       categories,
+      stats,
       stale: false,
       error: false,
       fetchedAt,
@@ -84,6 +112,7 @@ export async function loadLibraryItemsFromAdapter(
       return {
         items: normalizeCachedItems(cached.items),
         categories: normalizeCachedCategories(cached.categories),
+        stats: normalizeCachedStats(cached.stats),
         stale: true,
         error: true,
         fetchedAt: cached.fetchedAt,
@@ -92,6 +121,7 @@ export async function loadLibraryItemsFromAdapter(
     return {
       items: [],
       categories: [],
+      stats: null,
       stale: false,
       error: true,
       fetchedAt: null,

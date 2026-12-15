@@ -3,7 +3,7 @@
 // No "server-only" import here because proxy.ts uses it too.
 
 export const IDLE_COOKIE = "mns_last_active";
-export const IDLE_LIMIT_MS = 60 * 1000; // change this number to change the limit
+export const IDLE_LIMIT_MS = 30 * 60 * 1000; // change this number to change the limit
 
 export const idleCookieOptions = {
   httpOnly: true,

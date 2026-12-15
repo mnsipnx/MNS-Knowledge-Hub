@@ -19,6 +19,7 @@ import {
   groupLibraryItemsByCategory,
   parseCategoryListRows,
   parseSheetDate,
+  parseSheetMaterialStats,
   parseSheetRows,
   resolveItemCategory,
 } from "./transform";
@@ -215,6 +216,10 @@ describe("Resource Library filtering, mapping, and sanitisation", () => {
     assert.equal(candidates[1].item.category, "Network Operations");
     assert.deepEqual(candidates[1].item.tags, ["fiber", "activation", "enterprise"]);
     assert.equal(candidates[1].item.lastUpdated, "2026-12-06");
+
+    // Aggregate stats: 4 rows have exact status "Published" (after trim) out of 6 non-empty rows
+    const stats = parseSheetMaterialStats([...rows, ["", "", "   "]]);
+    assert.deepEqual(stats, { publishedCount: 4, totalCount: 6 });
   });
 
   it("reads Category and Tags by header name regardless of column position", () => {

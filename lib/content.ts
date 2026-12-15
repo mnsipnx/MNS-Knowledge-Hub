@@ -170,3 +170,80 @@ export const nav = [
   },
   { label: "Contact", href: "#contact" },
 ] as const;
+
+export const staffDepartmentMap = {
+  ariaLabel: "Department delivery network map",
+  viewMap: "Map view",
+  viewList: "List view",
+  viewToggleAriaLabel: "Switch departments view",
+  stages: {
+    design: "Design",
+    plan: "Plan",
+    deploy: "Deploy",
+    operate: "Operate",
+    improve: "Improve",
+    oversight: "Oversight",
+  },
+  latestHeading: "Latest document",
+  emptyNode: "Dark link. Add the first document to light this node up.",
+  openInDocuments: "Open in Documents",
+  legend: [
+    "Bright node = has documents",
+    "Dashed node = nothing yet",
+    "Moving dashes = delivery flow",
+    "Size = number of documents",
+  ],
+} as const;
+
+export const staffDashboard = {
+  greetings: {
+    morning: "Good morning",
+    afternoon: "Good afternoon",
+    evening: "Good evening",
+  },
+  organisationLabel: "Organisation",
+  departmentLabel: "Department",
+  fallbackValue: "-",
+  aria: {
+    metricsSection: "Staff dashboard metrics",
+    publishedProgress: "Published resource materials",
+  },
+  tiles: {
+    viewAction: "View",
+    unavailable: "Temporarily unavailable",
+    documents: {
+      label: "Documents",
+      contextSingular: "{n} document in the library",
+      contextPlural: "{n} documents in the library",
+    },
+    updated: {
+      label: "Updated",
+      contextActive: "{n} updated this week",
+      contextZero: "Quiet week so far",
+    },
+    reviewsDue: {
+      label: "Reviews due",
+      contextDue: "{n} due in the next 30 days",
+      contextClear: "All reviews up to date",
+    },
+    published: {
+      label: "Published",
+      ratio: "{x} of {y}",
+      context: "{x} of {y} materials are live",
+    },
+  },
+  departments: {
+    title: "Departments",
+    documentSingular: "document",
+    documentPlural: "documents",
+    empty: "No departments yet.",
+    unavailable: "Departments are temporarily unavailable.",
+    map: staffDepartmentMap,
+  },
+  recentlyUpdated: {
+    title: "Recently updated",
+    untitledDocument: "Untitled document",
+    empty: "No documents yet.",
+    unavailable: "Recent updates are temporarily unavailable.",
+  },
+} as const;
