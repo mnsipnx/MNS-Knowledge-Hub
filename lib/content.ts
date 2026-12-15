@@ -247,3 +247,33 @@ export const staffDashboard = {
     unavailable: "Recent updates are temporarily unavailable.",
   },
 } as const;
+
+export const signInContent = {
+  backToHomepage: "Back to homepage",
+  brandEyebrow: "ipNX · Managed Network Services",
+  tagline: "Your network knowledge, one secure link away.",
+  status: {
+    waiting: "Link status: waiting",
+    codeSent: "Link status: code sent",
+    established: "Link status: up, encrypted",
+  },
+  heading: "Sign in",
+  emailIntro: "Use the account you were given.",
+  emailPlaceholder: "Email",
+  emailLabel: "Email address",
+  emailHint: "We will email you a verification code.",
+  continueButton: "Continue",
+  codeIntro:
+    "If this email has an account, we have sent a code to it. Enter the code below.",
+  codeGroupLabel: "Eight-digit verification code",
+  codeDigitLabel: "Digit {n} of 8",
+  signInButton: "Sign in",
+  pendingButton: "Please wait…",
+  resendCode: "Resend code",
+  resendCountdown: "Resend code ({s}s)",
+  differentEmail: "Use a different email",
+  successMessage: "Secure link established. Opening your Hub…",
+  errorMessage: "We could not sign you in.",
+  needAccess: "Need access? Contact [MNS contact].",
+  networkAriaLabel: "Managed network connection diagram",
+} as const;

@@ -222,6 +222,34 @@ body {
     transition: transform 180ms ease-out;
   }
 
+  @keyframes signin-node-blink {
+    0%,
+    100% {
+      opacity: 0.4;
+    }
+    50% {
+      opacity: 0.95;
+    }
+  }
+
+  @keyframes signin-link-flow {
+    from {
+      stroke-dashoffset: 0;
+    }
+    to {
+      stroke-dashoffset: -14;
+    }
+  }
+
+  .signin-node-idle {
+    animation: signin-node-blink 3.6s ease-in-out infinite;
+    animation-delay: var(--node-delay, 0ms);
+  }
+
+  .signin-link-active {
+    animation: signin-link-flow 0.95s linear infinite;
+  }
+
   [data-reveal][data-reveal-state="pending"] {
     opacity: 0;
     transform: translateY(16px);
